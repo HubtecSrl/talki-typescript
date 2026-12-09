@@ -4195,12 +4195,13 @@ paths:
       - Calls
       summary: Delete a call
       description: 'Delete a call for good, when the caller asks to be forgotten:
-        the call, its transcript, the questions it left and the pending contacts it
-        proposed. The appointments it booked stay, with `call_id` null. The talk time
-        it used stays on the meter of `GET /v1/usage` and, for a partner-managed account,
-        in the partner''s usage report; `GET /v1/usage/history` and the call statistics
-        no longer count the call. Sends `call.deleted`. Requires `calls:delete`. Limited
-        to 120 requests per minute per account (API key) or per installation (OAuth).'
+        the call, its transcript, the questions it left and the pending contact last
+        heard on it (one heard again on a later call stays, with that call). The appointments
+        it booked stay, with `call_id` null. The talk time it used stays on the meter
+        of `GET /v1/usage` and, for a partner-managed account, in the partner''s usage
+        report; `GET /v1/usage/history` and the call statistics no longer count the
+        call. Sends `call.deleted`. Requires `calls:delete`. Limited to 120 requests
+        per minute per account (API key) or per installation (OAuth).'
       operationId: deleteCall
       security:
       - ApiKeyAuth: []
@@ -5409,11 +5410,11 @@ paths:
         '409':
           description: 'The booking was refused: the time cannot be booked (`slot_unavailable`,
             `capacity_exhausted`, `service_exclusion`, `closed_day`, `in_the_past`,
-            `outside_hours`): check `GET /v1/availability` and try another time; `booking_refused`
-            for a refusal with no code of its own. Or the idempotency key was reused
-            for a different request. Except `idempotency_key_reuse`, the other refusals
-            are replayed for 24 hours to a request with the same idempotency key:
-            once the cause is gone, retry with a new key.'
+            `outside_hours`, `too_soon`): check `GET /v1/availability` and try another
+            time; `booking_refused` for a refusal with no code of its own. Or the
+            idempotency key was reused for a different request. Except `idempotency_key_reuse`,
+            the other refusals are replayed for 24 hours to a request with the same
+            idempotency key: once the cause is gone, retry with a new key.'
           headers:
             X-Request-Id:
               description: Identifier to include when contacting Talki support.
@@ -5912,12 +5913,12 @@ paths:
         '409':
           description: 'The appointment is cancelled (`appointment_cancelled`): restore
             it first. Or the time cannot be booked (`slot_unavailable`, `capacity_exhausted`,
-            `service_exclusion`, `closed_day`, `in_the_past`, `outside_hours`): check
-            `GET /v1/availability` and try another time; `booking_refused` for a refusal
-            with no code of its own. Or the idempotency key was reused for a different
-            request. Except `idempotency_key_reuse`, the other refusals are replayed
-            for 24 hours to a request with the same idempotency key: once the cause
-            is gone, retry with a new key.'
+            `service_exclusion`, `closed_day`, `in_the_past`, `outside_hours`, `too_soon`):
+            check `GET /v1/availability` and try another time; `booking_refused` for
+            a refusal with no code of its own. Or the idempotency key was reused for
+            a different request. Except `idempotency_key_reuse`, the other refusals
+            are replayed for 24 hours to a request with the same idempotency key:
+            once the cause is gone, retry with a new key.'
           headers:
             X-Request-Id:
               description: Identifier to include when contacting Talki support.
@@ -7223,6 +7224,8 @@ paths:
                   quantity_label: null
                   min_quantity: 1
                   max_quantity: null
+                  min_notice_hours: 0
+                  min_notice_next_open_day: false
                   is_active: true
                   created_at: '2026-08-01T08:00:00Z'
                   updated_at: '2026-09-10T10:30:00Z'
@@ -7490,6 +7493,8 @@ paths:
                 quantity_label: null
                 min_quantity: 1
                 max_quantity: null
+                min_notice_hours: 0
+                min_notice_next_open_day: false
                 is_active: true
                 created_at: '2026-09-30T08:15:02Z'
                 updated_at: '2026-09-30T08:15:02Z'
@@ -9713,6 +9718,23 @@ paths:
           of them — which is what an incremental sync needs, since a request being
           closed is the change you most need to see. Use this only for a point-in-time
           snapshot of the open list.
+      - name: kind
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            enum:
+            - question
+            - callback
+          - type: 'null'
+          description: Restrict to `question` or `callback` requests. Omit to get
+            every kind. A request's kind never changes, so a sync filtered by it misses
+            nothing of that kind.
+          title: Kind
+        description: Restrict to `question` or `callback` requests. Omit to get every
+          kind. A request's kind never changes, so a sync filtered by it misses nothing
+          of that kind.
       - name: location_id
         in: query
         required: false
@@ -24457,12 +24479,21 @@ components:
           - type: string
           - type: 'null'
           title: Call Opening
-          description: The start of the first sentence a caller hears, such as "Buongiorno,
+          description: 'The start of the first sentence a caller hears, such as "Buongiorno,
             sono Isa". Talki always completes it with a fixed statement that the caller
-            is speaking to a virtual assistant, which cannot be changed. Null means
+            is speaking to a virtual assistant, which cannot be changed: "l''assistente
+            virtuale di" and the name chosen by `answers_as`, or "un assistente virtuale"
+            when there is no name, then a full stop. Trailing punctuation is removed
+            from the opening and the two parts are joined as one sentence. An opening
+            that ends on "sono", "è", "parla", "risponde" or "con" is followed by
+            a space: "Ciao, sono l''assistente virtuale di Studio Rossi." One that
+            is only a greeting, such as "Ciao" or "Buongiorno a tutti", is followed
+            by ", sono": "Ciao, sono l''assistente virtuale di Studio Rossi." Any
+            other opening, such as one that ends on a name, is followed by a comma:
+            "Buongiorno, sono Isa, l''assistente virtuale di Studio Rossi." Null means
             the default opening, "Buongiorno, sta parlando con Talki". A custom opening
-            is spoken only while the account's plan includes it; otherwise the default
-            is used and this value is kept.
+            is spoken only while the account''s plan includes it; otherwise the default
+            is used and this value is kept.'
         multilingual_enabled:
           type: boolean
           title: Multilingual Enabled
@@ -24724,7 +24755,7 @@ components:
         business_information:
           anyOf:
           - type: string
-            maxLength: 2000
+            maxLength: 4000
           - type: 'null'
           title: Business Information
           description: Replaces the business information. Send `null` or an empty
@@ -24732,7 +24763,7 @@ components:
         instructions:
           anyOf:
           - type: string
-            maxLength: 600
+            maxLength: 2000
           - type: 'null'
           title: Instructions
           description: 'Replaces the instructions. Send `null` or an empty string
@@ -24761,10 +24792,12 @@ components:
           - type: 'null'
           title: Call Opening
           description: Replaces the opening, at most 160 characters once runs of whitespace
-            are collapsed to one space. May contain `{company_name}` and `{owner_name}`.
-            Setting one needs a plan that includes a custom opening, or the request
-            is refused with `plan_feature_unavailable`. Send `null` or an empty string
-            to go back to the default, which every plan may do.
+            are collapsed to one space. Talki completes it with the virtual-assistant
+            statement as described for `call_opening` on the account. May contain
+            `{company_name}` and `{owner_name}`. Setting one needs a plan that includes
+            a custom opening, or the request is refused with `plan_feature_unavailable`.
+            Send `null` or an empty string to go back to the default, which every
+            plan may do.
         multilingual_enabled:
           title: Multilingual Enabled
           description: Cannot be null.
@@ -27151,11 +27184,18 @@ components:
           - type: string
           - type: 'null'
           title: Call Id
-          description: The call it was heard on, or null once that call has aged out.
+          description: The latest call the name was heard on, or null once that call
+            has aged out. A later call from the same number moves it to that call.
         created_at:
           type: string
           title: Created At
-          description: When it was first heard, RFC 3339 UTC.
+          description: When a name was first heard from this number, RFC 3339 UTC.
+          format: date-time
+        heard_at:
+          type: string
+          title: Heard At
+          description: 'When the name it holds was heard: the start of the call `call_id`
+            names, RFC 3339 UTC.'
           format: date-time
       type: object
       required:
@@ -27165,6 +27205,7 @@ components:
       - last_name
       - call_id
       - created_at
+      - heard_at
       title: PendingContact
       description: 'A name the assistant heard on a call, waiting for the owner. It
         is not a contact and must not be stored as one: approve it to make it a contact,
@@ -27826,6 +27867,22 @@ components:
           - type: 'null'
           title: Max Quantity
           description: Largest count a booking may carry. Null = no per-booking cap.
+        min_notice_hours:
+          type: integer
+          title: Min Notice Hours
+          description: 'Minimum booking notice, in hours: a booking through this API
+            or by the assistant must start at least this many hours from now. 0 means
+            no notice. Combined with `min_notice_next_open_day`, the later of the
+            two bounds applies. The business can still book any time in Talki itself.
+            A booking that starts too soon is refused with `too_soon`, and `GET /v1/availability`
+            offers nothing before the bound.'
+        min_notice_next_open_day:
+          type: boolean
+          title: Min Notice Next Open Day
+          description: 'True when the service cannot be booked for today: the earliest
+            start is the opening of the first day after today on which its location
+            is open, by its opening hours and closures (so a closed Sunday or a holiday
+            is skipped). Same refusal and availability rules as `min_notice_hours`.'
         is_active:
           type: boolean
           title: Is Active
@@ -27861,6 +27918,8 @@ components:
       - quantity_label
       - min_quantity
       - max_quantity
+      - min_notice_hours
+      - min_notice_next_open_day
       - is_active
       - created_at
       - updated_at
@@ -27900,6 +27959,20 @@ components:
           minimum: 5.0
           title: Duration Minutes
           description: Length of one booking, in minutes.
+        min_notice_hours:
+          type: integer
+          maximum: 720.0
+          minimum: 0.0
+          title: Min Notice Hours
+          description: Minimum booking notice, in hours (0 to 720). See `Service.min_notice_hours`.
+            Defaults to 0, no notice.
+          default: 0
+        min_notice_next_open_day:
+          type: boolean
+          title: Min Notice Next Open Day
+          description: Never bookable for today, only from the next day the location
+            is open. See `Service.min_notice_next_open_day`. Defaults to false.
+          default: false
         initial_capacity:
           anyOf:
           - type: integer
@@ -28028,6 +28101,18 @@ components:
           description: 'Switch the service off or on. An inactive service cannot be
             booked, by you or by the assistant, but still appears in `GET /v1/services`
             with `is_active: false`.'
+          type: boolean
+        min_notice_hours:
+          title: Min Notice Hours
+          description: Minimum booking notice, in hours (0 to 720; 0 removes it).
+            See `Service.min_notice_hours`. Cannot be null.
+          type: integer
+          maximum: 720.0
+          minimum: 0.0
+        min_notice_next_open_day:
+          title: Min Notice Next Open Day
+          description: Never bookable for today, only from the next day the location
+            is open. See `Service.min_notice_next_open_day`. Cannot be null.
           type: boolean
       type: object
       title: ServiceUpdate
@@ -28260,6 +28345,19 @@ components:
           x-extensible-enum:
           - call
           - whatsapp
+        kind:
+          type: string
+          title: Kind
+          description: 'What the request asks of the business: `question`, an answer
+            the assistant could not give, or `callback`, a call back to a caller who
+            wanted something done that the call did not do (a booking with no suitable
+            time, a quote, a proposal) and agreed to be contacted. It never changes.
+            Requests from before callbacks existed are all `question`. Other values
+            may be added: treat one you do not know as a request to handle all the
+            same.'
+          x-extensible-enum:
+          - question
+          - callback
         call_id:
           anyOf:
           - type: string
@@ -28287,8 +28385,9 @@ components:
         question:
           type: string
           title: Question
-          description: What the caller wanted to know, as the assistant recorded it.
-            One line written by the assistant, not a transcript and never a quote.
+          description: What the caller wanted to know, or for a `callback` what they
+            wanted and why the call did not do it, as the assistant recorded it. One
+            line written by the assistant, not a transcript and never a quote.
         status:
           allOf:
           - $ref: '#/components/schemas/UnresolvedRequestStatus'
@@ -28323,6 +28422,7 @@ components:
       - id
       - location_id
       - source
+      - kind
       - call_id
       - whatsapp_conversation_id
       - caller_phone
@@ -29573,10 +29673,10 @@ components:
             `account_refused`, `installation_inactive`, `agent_tools_not_enabled`,
             `tool_limit`, `invalid_client`, `invalid_request`, `unauthorized_client`,
             `access_denied`, `invalid_scope`, `slot_unavailable`, `capacity_exhausted`,
-            `service_exclusion`, `closed_day`, `in_the_past`, `outside_hours`, `service_inactive`,
-            `location_inactive`, `service_deleted`, `no_services_requested`, `party_too_large`,
-            `stay_too_short`, `stay_too_long`, `stay_dates_invalid`. New codes may
-            be added; treat an unknown one by its HTTP status.'
+            `service_exclusion`, `closed_day`, `in_the_past`, `outside_hours`, `too_soon`,
+            `service_inactive`, `location_inactive`, `service_deleted`, `no_services_requested`,
+            `party_too_large`, `stay_too_short`, `stay_too_long`, `stay_dates_invalid`.
+            New codes may be added; treat an unknown one by its HTTP status.'
         message:
           type: string
         request_id:
@@ -35731,6 +35831,8 @@ webhooks:
                   quantity_label: null
                   min_quantity: 1
                   max_quantity: null
+                  min_notice_hours: 0
+                  min_notice_next_open_day: false
                   is_active: true
                   created_at: '2026-08-01T08:00:00Z'
                   updated_at: '2026-09-10T10:30:00Z'
@@ -35901,6 +36003,8 @@ webhooks:
                   quantity_label: null
                   min_quantity: 1
                   max_quantity: null
+                  min_notice_hours: 0
+                  min_notice_next_open_day: false
                   is_active: true
                   created_at: '2026-08-01T08:00:00Z'
                   updated_at: '2026-09-10T10:30:00Z'
@@ -36071,6 +36175,8 @@ webhooks:
                   quantity_label: null
                   min_quantity: 1
                   max_quantity: null
+                  min_notice_hours: 0
+                  min_notice_next_open_day: false
                   is_active: true
                   created_at: '2026-08-01T08:00:00Z'
                   updated_at: '2026-09-10T10:30:00Z'
