@@ -700,7 +700,7 @@ export const OPERATIONS = {
   listUnresolvedRequests: {
     method: "GET",
     path: "/v1/unresolved_requests",
-    query: ["limit", "cursor", "status", "location_id"],
+    query: ["limit", "cursor", "status", "kind", "location_id"],
     headers: {},
     body: null,
     form: false,
@@ -2448,11 +2448,12 @@ export class CallsResource {
    * Delete a call
    *
    * Delete a call for good, when the caller asks to be forgotten: the call, its transcript, the
-   * questions it left and the pending contacts it proposed. The appointments it booked stay, with
-   * `call_id` null. The talk time it used stays on the meter of `GET /v1/usage` and, for a
-   * partner-managed account, in the partner's usage report; `GET /v1/usage/history` and the call
-   * statistics no longer count the call. Sends `call.deleted`. Requires `calls:delete`. Limited to 120
-   * requests per minute per account (API key) or per installation (OAuth).
+   * questions it left and the pending contact last heard on it (one heard again on a later call stays,
+   * with that call). The appointments it booked stay, with `call_id` null. The talk time it used stays
+   * on the meter of `GET /v1/usage` and, for a partner-managed account, in the partner's usage report;
+   * `GET /v1/usage/history` and the call statistics no longer count the call. Sends `call.deleted`.
+   * Requires `calls:delete`. Limited to 120 requests per minute per account (API key) or per
+   * installation (OAuth).
    *
    * @param callId - call_id
    * @param params - the query, body and options; see `DeleteCallParams`.

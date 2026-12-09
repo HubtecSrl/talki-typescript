@@ -265,7 +265,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a call
-         * @description Delete a call for good, when the caller asks to be forgotten: the call, its transcript, the questions it left and the pending contacts it proposed. The appointments it booked stay, with `call_id` null. The talk time it used stays on the meter of `GET /v1/usage` and, for a partner-managed account, in the partner's usage report; `GET /v1/usage/history` and the call statistics no longer count the call. Sends `call.deleted`. Requires `calls:delete`. Limited to 120 requests per minute per account (API key) or per installation (OAuth).
+         * @description Delete a call for good, when the caller asks to be forgotten: the call, its transcript, the questions it left and the pending contact last heard on it (one heard again on a later call stays, with that call). The appointments it booked stay, with `call_id` null. The talk time it used stays on the meter of `GET /v1/usage` and, for a partner-managed account, in the partner's usage report; `GET /v1/usage/history` and the call statistics no longer count the call. Sends `call.deleted`. Requires `calls:delete`. Limited to 120 requests per minute per account (API key) or per installation (OAuth).
          */
         delete: operations["deleteCall"];
         options?: never;
@@ -6387,6 +6387,8 @@ export interface webhooks {
                      *           "quantity_label": null,
                      *           "min_quantity": 1,
                      *           "max_quantity": null,
+                     *           "min_notice_hours": 0,
+                     *           "min_notice_next_open_day": false,
                      *           "is_active": true,
                      *           "created_at": "2026-08-01T08:00:00Z",
                      *           "updated_at": "2026-09-10T10:30:00Z"
@@ -6531,6 +6533,8 @@ export interface webhooks {
                      *           "quantity_label": null,
                      *           "min_quantity": 1,
                      *           "max_quantity": null,
+                     *           "min_notice_hours": 0,
+                     *           "min_notice_next_open_day": false,
                      *           "is_active": true,
                      *           "created_at": "2026-08-01T08:00:00Z",
                      *           "updated_at": "2026-09-10T10:30:00Z"
@@ -6675,6 +6679,8 @@ export interface webhooks {
                      *           "quantity_label": null,
                      *           "min_quantity": 1,
                      *           "max_quantity": null,
+                     *           "min_notice_hours": 0,
+                     *           "min_notice_next_open_day": false,
                      *           "is_active": true,
                      *           "created_at": "2026-08-01T08:00:00Z",
                      *           "updated_at": "2026-09-10T10:30:00Z"
@@ -9232,7 +9238,7 @@ export interface components {
             greeting: string | null;
             /**
              * Call Opening
-             * @description The start of the first sentence a caller hears, such as "Buongiorno, sono Isa". Talki always completes it with a fixed statement that the caller is speaking to a virtual assistant, which cannot be changed. Null means the default opening, "Buongiorno, sta parlando con Talki". A custom opening is spoken only while the account's plan includes it; otherwise the default is used and this value is kept.
+             * @description The start of the first sentence a caller hears, such as "Buongiorno, sono Isa". Talki always completes it with a fixed statement that the caller is speaking to a virtual assistant, which cannot be changed: "l'assistente virtuale di" and the name chosen by `answers_as`, or "un assistente virtuale" when there is no name, then a full stop. Trailing punctuation is removed from the opening and the two parts are joined as one sentence. An opening that ends on "sono", "è", "parla", "risponde" or "con" is followed by a space: "Ciao, sono l'assistente virtuale di Studio Rossi." One that is only a greeting, such as "Ciao" or "Buongiorno a tutti", is followed by ", sono": "Ciao, sono l'assistente virtuale di Studio Rossi." Any other opening, such as one that ends on a name, is followed by a comma: "Buongiorno, sono Isa, l'assistente virtuale di Studio Rossi." Null means the default opening, "Buongiorno, sta parlando con Talki". A custom opening is spoken only while the account's plan includes it; otherwise the default is used and this value is kept.
              */
             call_opening: string | null;
             /**
@@ -9391,7 +9397,7 @@ export interface components {
             greeting?: string | null;
             /**
              * Call Opening
-             * @description Replaces the opening, at most 160 characters once runs of whitespace are collapsed to one space. May contain `{company_name}` and `{owner_name}`. Setting one needs a plan that includes a custom opening, or the request is refused with `plan_feature_unavailable`. Send `null` or an empty string to go back to the default, which every plan may do.
+             * @description Replaces the opening, at most 160 characters once runs of whitespace are collapsed to one space. Talki completes it with the virtual-assistant statement as described for `call_opening` on the account. May contain `{company_name}` and `{owner_name}`. Setting one needs a plan that includes a custom opening, or the request is refused with `plan_feature_unavailable`. Send `null` or an empty string to go back to the default, which every plan may do.
              */
             call_opening?: string | null;
             /**
@@ -11075,15 +11081,21 @@ export interface components {
             last_name: string | null;
             /**
              * Call Id
-             * @description The call it was heard on, or null once that call has aged out.
+             * @description The latest call the name was heard on, or null once that call has aged out. A later call from the same number moves it to that call.
              */
             call_id: string | null;
             /**
              * Created At
              * Format: date-time
-             * @description When it was first heard, RFC 3339 UTC.
+             * @description When a name was first heard from this number, RFC 3339 UTC.
              */
             created_at: string;
+            /**
+             * Heard At
+             * Format: date-time
+             * @description When the name it holds was heard: the start of the call `call_id` names, RFC 3339 UTC.
+             */
+            heard_at: string;
         };
         /**
          * PendingContactApproval
@@ -11543,6 +11555,16 @@ export interface components {
              */
             max_quantity: number | null;
             /**
+             * Min Notice Hours
+             * @description Minimum booking notice, in hours: a booking through this API or by the assistant must start at least this many hours from now. 0 means no notice. Combined with `min_notice_next_open_day`, the later of the two bounds applies. The business can still book any time in Talki itself. A booking that starts too soon is refused with `too_soon`, and `GET /v1/availability` offers nothing before the bound.
+             */
+            min_notice_hours: number;
+            /**
+             * Min Notice Next Open Day
+             * @description True when the service cannot be booked for today: the earliest start is the opening of the first day after today on which its location is open, by its opening hours and closures (so a closed Sunday or a holiday is skipped). Same refusal and availability rules as `min_notice_hours`.
+             */
+            min_notice_next_open_day: boolean;
+            /**
              * Is Active
              * @description False when the business has switched the service off. It is still published — see the note on this object — but it is not bookable and should not be offered.
              */
@@ -11585,6 +11607,18 @@ export interface components {
              * @description Length of one booking, in minutes.
              */
             duration_minutes: number;
+            /**
+             * Min Notice Hours
+             * @description Minimum booking notice, in hours (0 to 720). See `Service.min_notice_hours`. Defaults to 0, no notice.
+             * @default 0
+             */
+            min_notice_hours?: number;
+            /**
+             * Min Notice Next Open Day
+             * @description Never bookable for today, only from the next day the location is open. See `Service.min_notice_next_open_day`. Defaults to false.
+             * @default false
+             */
+            min_notice_next_open_day?: boolean;
             /**
              * Initial Capacity
              * @description How many bookings of this service can overlap, counting only its own. Talki creates a resource of that capacity for this service alone. Omit it to share the location's default resource, or when sending `resource_ids`.
@@ -11661,6 +11695,16 @@ export interface components {
              * @description Switch the service off or on. An inactive service cannot be booked, by you or by the assistant, but still appears in `GET /v1/services` with `is_active: false`.
              */
             is_active?: boolean;
+            /**
+             * Min Notice Hours
+             * @description Minimum booking notice, in hours (0 to 720; 0 removes it). See `Service.min_notice_hours`. Cannot be null.
+             */
+            min_notice_hours?: number;
+            /**
+             * Min Notice Next Open Day
+             * @description Never bookable for today, only from the next day the location is open. See `Service.min_notice_next_open_day`. Cannot be null.
+             */
+            min_notice_next_open_day?: boolean;
         };
         /**
          * Tag
@@ -11840,6 +11884,11 @@ export interface components {
              */
             source: "call" | "whatsapp" | (string & {});
             /**
+             * Kind
+             * @description What the request asks of the business: `question`, an answer the assistant could not give, or `callback`, a call back to a caller who wanted something done that the call did not do (a booking with no suitable time, a quote, a proposal) and agreed to be contacted. It never changes. Requests from before callbacks existed are all `question`. Other values may be added: treat one you do not know as a request to handle all the same.
+             */
+            kind: "question" | "callback" | (string & {});
+            /**
              * Call Id
              * @description The call it was raised on, readable through `GET /v1/calls/{id}` with `calls:read`. Null for a request from WhatsApp, and once the call has aged out of retention.
              */
@@ -11856,7 +11905,7 @@ export interface components {
             caller_phone: string | null;
             /**
              * Question
-             * @description What the caller wanted to know, as the assistant recorded it. One line written by the assistant, not a transcript and never a quote.
+             * @description What the caller wanted to know, or for a `callback` what they wanted and why the call did not do it, as the assistant recorded it. One line written by the assistant, not a transcript and never a quote.
              */
             question: string;
             /** @description `open` — waiting on the business. `resolved` — dealt with. `dismissed` — closed without action. A request can return to `open`, which clears `resolved_at`. */
@@ -12689,7 +12738,7 @@ export interface components {
         ErrorDetail: {
             /** @enum {string} */
             type: "authentication_error" | "permission_error" | "invalid_request" | "conflict" | "rate_limit_error" | "api_error";
-            /** @description Stable machine code; branch on this, not on `message`. Known codes: `invalid_credentials`, `insufficient_scope`, `account_closed`, `subscription_inactive`, `plan_upgrade_required`, `plan_feature_unavailable`, `forbidden`, `livemode_required`, `sandbox_api_key_required`, `unsupported_version`, `invalid_parameter`, `invalid_cursor`, `method_not_allowed`, `resource_not_found`, `conflict`, `precondition_failed`, `payload_too_large`, `export_too_large`, `idempotency_key_required`, `idempotency_key_reuse`, `request_in_progress`, `request_conflict`, `rate_limit_exceeded`, `ip_rate_limited`, `internal_error`, `api_error`, `booking_refused`, `appointment_cancelled`, `appointment_not_cancelled`, `unresolved_request_not_resolved`, `faq_full`, `document_not_ready`, `unsupported_file_type`, `service_has_upcoming_bookings`, `resource_is_default`, `resource_required_by_service`, `capacity_below_committed`, `capacity_below_service_requirement`, `resource_too_small`, `tag_limit_reached`, `caller_rule_limit_reached`, `whatsapp_not_connected`, `whatsapp_chats_unavailable`, `whatsapp_answers_on`, `whatsapp_contact_rule_exists`, `whatsapp_contact_rule_limit_reached`, `transcript_not_available`, `trial_suspended`, `account_suspended`, `phone_number_missing`, `forwarding_number_missing`, `forwarding_number_invalid`, `check_in_progress`, `check_quota_exceeded`, `checks_busy`, `check_call_failed`, `agent_test_session_full`, `agent_test_unavailable`, `unknown_scenario`, `sandbox_not_ready`, `too_many_keys`, `key_not_active`, `key_already_rolled`, `invalid_registration`, `client_disabled`, `client_changed`, `delivery_in_progress`, `events_url_unset`, `events_paused`, `event_unsubscribed`, `account_refused`, `installation_inactive`, `agent_tools_not_enabled`, `tool_limit`, `invalid_client`, `invalid_request`, `unauthorized_client`, `access_denied`, `invalid_scope`, `slot_unavailable`, `capacity_exhausted`, `service_exclusion`, `closed_day`, `in_the_past`, `outside_hours`, `service_inactive`, `location_inactive`, `service_deleted`, `no_services_requested`, `party_too_large`, `stay_too_short`, `stay_too_long`, `stay_dates_invalid`. New codes may be added; treat an unknown one by its HTTP status. */
+            /** @description Stable machine code; branch on this, not on `message`. Known codes: `invalid_credentials`, `insufficient_scope`, `account_closed`, `subscription_inactive`, `plan_upgrade_required`, `plan_feature_unavailable`, `forbidden`, `livemode_required`, `sandbox_api_key_required`, `unsupported_version`, `invalid_parameter`, `invalid_cursor`, `method_not_allowed`, `resource_not_found`, `conflict`, `precondition_failed`, `payload_too_large`, `export_too_large`, `idempotency_key_required`, `idempotency_key_reuse`, `request_in_progress`, `request_conflict`, `rate_limit_exceeded`, `ip_rate_limited`, `internal_error`, `api_error`, `booking_refused`, `appointment_cancelled`, `appointment_not_cancelled`, `unresolved_request_not_resolved`, `faq_full`, `document_not_ready`, `unsupported_file_type`, `service_has_upcoming_bookings`, `resource_is_default`, `resource_required_by_service`, `capacity_below_committed`, `capacity_below_service_requirement`, `resource_too_small`, `tag_limit_reached`, `caller_rule_limit_reached`, `whatsapp_not_connected`, `whatsapp_chats_unavailable`, `whatsapp_answers_on`, `whatsapp_contact_rule_exists`, `whatsapp_contact_rule_limit_reached`, `transcript_not_available`, `trial_suspended`, `account_suspended`, `phone_number_missing`, `forwarding_number_missing`, `forwarding_number_invalid`, `check_in_progress`, `check_quota_exceeded`, `checks_busy`, `check_call_failed`, `agent_test_session_full`, `agent_test_unavailable`, `unknown_scenario`, `sandbox_not_ready`, `too_many_keys`, `key_not_active`, `key_already_rolled`, `invalid_registration`, `client_disabled`, `client_changed`, `delivery_in_progress`, `events_url_unset`, `events_paused`, `event_unsubscribed`, `account_refused`, `installation_inactive`, `agent_tools_not_enabled`, `tool_limit`, `invalid_client`, `invalid_request`, `unauthorized_client`, `access_denied`, `invalid_scope`, `slot_unavailable`, `capacity_exhausted`, `service_exclusion`, `closed_day`, `in_the_past`, `outside_hours`, `too_soon`, `service_inactive`, `location_inactive`, `service_deleted`, `no_services_requested`, `party_too_large`, `stay_too_short`, `stay_too_long`, `stay_dates_invalid`. New codes may be added; treat an unknown one by its HTTP status. */
             code: string;
             message: string;
             request_id: string;
@@ -17364,7 +17413,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The booking was refused: the time cannot be booked (`slot_unavailable`, `capacity_exhausted`, `service_exclusion`, `closed_day`, `in_the_past`, `outside_hours`): check `GET /v1/availability` and try another time; `booking_refused` for a refusal with no code of its own. Or the idempotency key was reused for a different request. Except `idempotency_key_reuse`, the other refusals are replayed for 24 hours to a request with the same idempotency key: once the cause is gone, retry with a new key. */
+            /** @description The booking was refused: the time cannot be booked (`slot_unavailable`, `capacity_exhausted`, `service_exclusion`, `closed_day`, `in_the_past`, `outside_hours`, `too_soon`): check `GET /v1/availability` and try another time; `booking_refused` for a refusal with no code of its own. Or the idempotency key was reused for a different request. Except `idempotency_key_reuse`, the other refusals are replayed for 24 hours to a request with the same idempotency key: once the cause is gone, retry with a new key. */
             409: {
                 headers: {
                     /** @description Identifier to include when contacting Talki support. */
@@ -18028,7 +18077,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The appointment is cancelled (`appointment_cancelled`): restore it first. Or the time cannot be booked (`slot_unavailable`, `capacity_exhausted`, `service_exclusion`, `closed_day`, `in_the_past`, `outside_hours`): check `GET /v1/availability` and try another time; `booking_refused` for a refusal with no code of its own. Or the idempotency key was reused for a different request. Except `idempotency_key_reuse`, the other refusals are replayed for 24 hours to a request with the same idempotency key: once the cause is gone, retry with a new key. */
+            /** @description The appointment is cancelled (`appointment_cancelled`): restore it first. Or the time cannot be booked (`slot_unavailable`, `capacity_exhausted`, `service_exclusion`, `closed_day`, `in_the_past`, `outside_hours`, `too_soon`): check `GET /v1/availability` and try another time; `booking_refused` for a refusal with no code of its own. Or the idempotency key was reused for a different request. Except `idempotency_key_reuse`, the other refusals are replayed for 24 hours to a request with the same idempotency key: once the cause is gone, retry with a new key. */
             409: {
                 headers: {
                     /** @description Identifier to include when contacting Talki support. */
@@ -18966,6 +19015,8 @@ export interface operations {
                      *           "quantity_label": null,
                      *           "min_quantity": 1,
                      *           "max_quantity": null,
+                     *           "min_notice_hours": 0,
+                     *           "min_notice_next_open_day": false,
                      *           "is_active": true,
                      *           "created_at": "2026-08-01T08:00:00Z",
                      *           "updated_at": "2026-09-10T10:30:00Z"
@@ -19198,6 +19249,8 @@ export interface operations {
                      *       "quantity_label": null,
                      *       "min_quantity": 1,
                      *       "max_quantity": null,
+                     *       "min_notice_hours": 0,
+                     *       "min_notice_next_open_day": false,
                      *       "is_active": true,
                      *       "created_at": "2026-09-30T08:15:02Z",
                      *       "updated_at": "2026-09-30T08:15:02Z"
@@ -19426,6 +19479,8 @@ export interface operations {
                      *       "quantity_label": null,
                      *       "min_quantity": 1,
                      *       "max_quantity": null,
+                     *       "min_notice_hours": 0,
+                     *       "min_notice_next_open_day": false,
                      *       "is_active": true,
                      *       "created_at": "2026-08-01T08:00:00Z",
                      *       "updated_at": "2026-09-10T10:30:00Z"
@@ -19859,6 +19914,8 @@ export interface operations {
                      *       "quantity_label": null,
                      *       "min_quantity": 1,
                      *       "max_quantity": null,
+                     *       "min_notice_hours": 0,
+                     *       "min_notice_next_open_day": false,
                      *       "is_active": true,
                      *       "created_at": "2026-08-01T08:00:00Z",
                      *       "updated_at": "2026-09-10T10:30:00Z"
@@ -21196,6 +21253,8 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Restrict to `open`, `resolved` or `dismissed`. Omit to get all of them — which is what an incremental sync needs, since a request being closed is the change you most need to see. Use this only for a point-in-time snapshot of the open list. */
                 status?: components["schemas"]["UnresolvedRequestStatus"] | null;
+                /** @description Restrict to `question` or `callback` requests. Omit to get every kind. A request's kind never changes, so a sync filtered by it misses nothing of that kind. */
+                kind?: ("question" | "callback") | null;
                 /** @description Only the records of this location, an id from `GET /v1/locations` (inactive ones included). Omit for every location: each record carries its `location_id`. Allowed on the change feed, because a record never changes location; a cursor is then bound to the location it was issued for, and refused with `invalid_cursor` under another `location_id` or without one. */
                 location_id?: string | null;
             };
